@@ -71,12 +71,14 @@ pub struct Strings {
     pub revert_start: &'static str,
     pub revert_done: &'static str,
     pub revert_not_found: &'static str,
+    pub clean_only_start: &'static str,
+    pub clean_only_done: &'static str,
 }
 
 pub fn get_strings(lang: Language) -> Strings {
     match lang {
         Language::En => Strings {
-            title: "CS2 RUST OPTIMIZER v2.3  |  Native Rust + NT Kernel + Snapshot Engine",
+            title: "CS2 RUST OPTIMIZER v2.3.1  |  Native Rust + NT Kernel + Snapshot Engine",
             menu_title: "SELECT ACTION / ВЫБЕРИТЕ ДЕЙСТВИЕ:",
             menu_opt1: "1 - Full Optimization & Launch CS2 (Recommended)",
             menu_opt2: "2 - Revert All System Settings to Pre-Optimizer State",
@@ -135,9 +137,11 @@ pub fn get_strings(lang: Language) -> Strings {
             revert_start: "[ .. ] Reverting all system settings to pre-optimizer state...",
             revert_done: "[ OK ] System restoration completed successfully!",
             revert_not_found: "[ !! ] Backup file not found (optimizer_backup.json). Nothing to revert.",
+            clean_only_start: "[ .. ] Cleaning GPU/Steam caches and RAM Standby List only...",
+            clean_only_done: "[ OK ] Cache cleaned",
         },
         Language::Ru => Strings {
-            title: "ОПТИМИЗАТОР CS2 v2.3 НА RUST  |  Native Rust + NT Kernel + Snapshot Engine",
+            title: "ОПТИМИЗАТОР CS2 v2.3.1 НА RUST  |  Native Rust + NT Kernel + Snapshot Engine",
             menu_title: "ВЫБЕРИТЕ ДЕЙСТВИЕ / SELECT ACTION:",
             menu_opt1: "1 - Полная оптимизация и запуск CS2 (Рекомендуется)",
             menu_opt2: "2 - Откат настроек системы к исходному состоянию (до оптимизатора)",
@@ -196,6 +200,8 @@ pub fn get_strings(lang: Language) -> Strings {
             revert_start: "[ .. ] Возвращаю все настройки системы к исходному состоянию...",
             revert_done: "[ OK ] Все системные настройки успешно восстановлены!",
             revert_not_found: "[ !! ] Файл бэкапа не найден (optimizer_backup.json). Нечего восстанавливать.",
+            clean_only_start: "[ .. ] Выполняю только очистку кэшей GPU/Steam и RAM Standby List...",
+            clean_only_done: "[ OK ] Кэш очищен",
         },
     }
 }

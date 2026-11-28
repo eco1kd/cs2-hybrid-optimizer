@@ -106,3 +106,31 @@ pub fn get_all_cache_targets(steam_path: Option<&Path>) -> Vec<CacheTarget> {
 
     targets
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_folder_size_and_clean_contents() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "cs2_opt_test_cache_{}",
+            std::process::id()
+        ));
+        let nested = tmp_dir.join("sub");
+        fs::create_dir_all(&nested).unwrap();
+
+        let data = vec![0xABu8; 128 * 1024];
+        fs::write(tmp_dir.join("a.bin"), &data).unwrap();
+        fs::write(nested.join("b.bin"), &data).unwrap();
+
+        let size_before = get_folder_size_mb(&tmp_dir);
+        assert!(size_before > 0.2, "expected > 0.2 MB, got {}", size_before);
+
+        assert!(clean_folder_contents(&tmp_dir));
+        assert!(tmp_dir.exists());
+        assert_eq!(get_folder_size_mb(&tmp_dir), 0.0);
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+}

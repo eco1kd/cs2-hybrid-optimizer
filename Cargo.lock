@@ -20,7 +20,7 @@ dependencies = [
 
 [[package]]
 name = "cs2-optimizer"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "colored",
  "serde",

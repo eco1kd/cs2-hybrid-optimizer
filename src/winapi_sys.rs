@@ -16,10 +16,15 @@ pub use windows_sys::Win32::{
             CreateToolhelp32Snapshot, Process32First, Process32Next, PROCESSENTRY32,
             TH32CS_SNAPPROCESS,
         },
-        SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
+        SystemInformation::{
+            GetLogicalProcessorInformationEx, GlobalMemoryStatusEx, RelationProcessorCore,
+            MEMORYSTATUSEX, SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
+        },
         Threading::{
-            GetCurrentProcess, OpenProcess, OpenProcessToken, SetPriorityClass,
-            SetProcessAffinityMask, TerminateProcess, HIGH_PRIORITY_CLASS,
+            GetCurrentProcess, OpenProcess, OpenProcessToken, ProcessPowerThrottling,
+            SetPriorityClass, SetProcessAffinityMask, SetProcessInformation, TerminateProcess,
+            HIGH_PRIORITY_CLASS, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE,
             PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, PROCESS_TERMINATE,
         },
     },

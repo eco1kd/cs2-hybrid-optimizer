@@ -245,7 +245,7 @@ fn main() {
         }
 
         RunMode::CleanOnly => {
-            println!("\n[ .. ] Cleaning GPU/Steam caches and RAM Standby List only...");
+            println!("\n{}", txt.clean_only_start.cyan());
             let cache_targets = cache::get_all_cache_targets(steam_path.as_deref());
             let mut total_before = 0.0;
             for target in &cache_targets {
@@ -255,10 +255,6 @@ fn main() {
             for target in &cache_targets {
                 cache::clean_folder_contents(&target.path);
             }
-            if let Some(ref steam) = steam_path {
-                let steam_shader = steam.join("steamapps/shadercache/730");
-                cache::clean_folder_contents(&steam_shader);
-            }
             let _ = memory::purge_standby_list();
 
             let mut total_after = 0.0;
@@ -267,7 +263,7 @@ fn main() {
             }
             let freed = (total_before - total_after).max(0.0);
 
-            println!("  [ OK ] Cache cleaned: {:.1} MB", freed);
+            println!("  {}: {:.1} MB", txt.clean_only_done.green(), freed);
             log(&log_path, &format!("CleanOnly completed: freed {:.1} MB", freed));
 
             println!("\n  {}", txt.exit.white());
@@ -282,17 +278,16 @@ fn main() {
 
     timer::register_console_ctrl_handler();
 
-    let (physical_cores, logical_threads) = cs2::detect_cpu_cores();
-    let threads_for_cs2 = physical_cores;
+    let (threads_for_cs2, logical_threads, affinity_mask) = cs2::detect_cpu_topology();
     let launch_options = format!(
         "-high -nojoy -fullscreen -threads {} +fps_max 0 +exec autoexec",
         threads_for_cs2
     );
 
     println!(
-        "\n  {}: {} Physical / {} Threads -> -threads {}",
+        "\n  {}: {} P-Cores/Physical / {} Threads -> -threads {}",
         txt.cores_info.white(),
-        physical_cores,
+        threads_for_cs2,
         logical_threads,
         threads_for_cs2
     );
@@ -300,7 +295,7 @@ fn main() {
     println!("  {}\n", launch_options.green().bold());
     println!("{}", "--------------------------------------------------------------".white());
 
-    log(&log_path, &format!("CPU: {} physical / {} logical", physical_cores, logical_threads));
+    log(&log_path, &format!("CPU: {} active / {} logical (affinity={:?})", threads_for_cs2, logical_threads, affinity_mask));
     log(&log_path, &format!("Launch options: {}", launch_options));
 
     let backup_path = exe_dir.join(BACKUP_FILE_NAME);
@@ -486,8 +481,6 @@ fn main() {
     log(&log_path, &format!("Cleanup summary: freed {:.1} MB", actual_freed_mb));
     log(&log_path, "==================================================");
 
-    let affinity_mask = cs2::calculate_pcore_affinity_mask(physical_cores, logical_threads);
-
     let mut should_launch = silent;
     if !silent {
         print!("\n  {}", txt.ask_launch);
@@ -498,6 +491,7 @@ fn main() {
         should_launch = ans.is_empty() || ans == "y" || ans == "yes" || ans == "д" || ans == "да";
     }
 
+    let mut booster_handle = None;
     if should_launch {
         println!("  {}", txt.launching.green().bold());
         let launched = cs2::launch_cs2(steam_path.as_deref(), &launch_options);
@@ -506,13 +500,13 @@ fn main() {
         println!("  {}", txt.priority.cyan());
         let priority_ok_text = txt.priority_ok;
         let priority_fail_text = txt.priority_fail;
-        std::thread::spawn(move || {
+        booster_handle = Some(std::thread::spawn(move || {
             if cs2::watch_and_boost_cs2(90, affinity_mask) {
                 println!("\n  {}", priority_ok_text.green().bold());
             } else {
                 println!("\n  {}", priority_fail_text.yellow());
             }
-        });
+        }));
     }
 
     if !silent {
@@ -520,6 +514,8 @@ fn main() {
         println!("  {}", txt.exit.white());
         let mut exit_buf = String::new();
         let _ = io::stdin().read_line(&mut exit_buf);
+    } else if let Some(handle) = booster_handle {
+        let _ = handle.join();
     }
 
     timer::restore_timer_resolution();

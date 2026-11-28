@@ -177,3 +177,47 @@ impl SystemBackup {
         report
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_system_backup_roundtrip_json() {
+        let tmp_file = std::env::temp_dir().join(format!(
+            "cs2_opt_test_backup_{}.json",
+            std::process::id()
+        ));
+
+        let original = SystemBackup {
+            timestamp_unix: 1700000000,
+            power_plan_guid: Some("381b4222-f694-41f0-9685-ff5bb260df2e".to_string()),
+            tcp_interfaces: vec![TcpInterfaceBackup {
+                subkey_name: "{ABC-123}".to_string(),
+                tcp_ack_frequency: Some(2),
+                tcp_nodelay: None,
+            }],
+            system_responsiveness: Some(20),
+            network_throttling_index: Some(10),
+            win32_priority_separation: Some(2),
+            disable_paging_executive: Some(0),
+            app_capture_enabled: Some(1),
+            game_dvr_enabled: Some(1),
+            fullscreen_opt_entry: None,
+            autoexec_backup_path: Some("autoexec.backup_1700000000.cfg".to_string()),
+        };
+
+        original.save_to_file(&tmp_file).unwrap();
+        let loaded = SystemBackup::load_from_file(&tmp_file).unwrap();
+
+        assert_eq!(loaded.timestamp_unix, original.timestamp_unix);
+        assert_eq!(loaded.power_plan_guid, original.power_plan_guid);
+        assert_eq!(loaded.tcp_interfaces.len(), 1);
+        assert_eq!(loaded.tcp_interfaces[0].subkey_name, "{ABC-123}");
+        assert_eq!(loaded.tcp_interfaces[0].tcp_ack_frequency, Some(2));
+        assert_eq!(loaded.tcp_interfaces[0].tcp_nodelay, None);
+        assert_eq!(loaded.win32_priority_separation, Some(2));
+
+        let _ = fs::remove_file(&tmp_file);
+    }
+}

@@ -41,6 +41,22 @@ pub fn get_steam_path() -> Option<PathBuf> {
     None
 }
 
+pub fn parse_steam_library_paths(vdf_content: &str) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for line in vdf_content.lines() {
+        if line.contains("\"path\"") {
+            let parts: Vec<&str> = line.split('"').collect();
+            if parts.len() >= 4 {
+                let lib_path = parts[3].replace(r"\\", "\\");
+                if !lib_path.is_empty() {
+                    paths.push(PathBuf::from(lib_path));
+                }
+            }
+        }
+    }
+    paths
+}
+
 pub fn get_cs2_path(steam_path: Option<&Path>) -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -66,16 +82,10 @@ pub fn get_cs2_path(steam_path: Option<&Path>) -> Option<PathBuf> {
         let vdf_path = steam.join("steamapps/libraryfolders.vdf");
         if vdf_path.exists() {
             if let Ok(content) = fs::read_to_string(&vdf_path) {
-                for line in content.lines() {
-                    if line.contains("\"path\"") {
-                        let parts: Vec<&str> = line.split('"').collect();
-                        if parts.len() >= 4 {
-                            let lib_path = parts[3].replace(r"\\", "\\");
-                            let candidate = PathBuf::from(lib_path).join("steamapps/common/Counter-Strike 2");
-                            if candidate.exists() {
-                                return Some(candidate);
-                            }
-                        }
+                for lib_path in parse_steam_library_paths(&content) {
+                    let candidate = lib_path.join("steamapps/common/Counter-Strike 2");
+                    if candidate.exists() {
+                        return Some(candidate);
                     }
                 }
             }
@@ -90,49 +100,107 @@ pub fn get_cs2_path(steam_path: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
-pub fn detect_cpu_cores() -> (usize, usize) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CoreTopology {
+    pub efficiency_class: u8,
+    pub logical_mask: usize,
+}
+
+pub fn compute_cpu_topology_from_cores(
+    cores: &[CoreTopology],
+    logical_threads: usize,
+) -> (usize, usize, Option<usize>) {
+    if cores.is_empty() {
+        return (logical_threads.max(1), logical_threads.max(1), None);
+    }
+
+    let physical_cores = cores.len().max(1);
+    let max_eff = cores.iter().map(|c| c.efficiency_class).max().unwrap_or(0);
+    let min_eff = cores.iter().map(|c| c.efficiency_class).min().unwrap_or(0);
+
+    if max_eff > min_eff {
+        let mut p_mask: usize = 0;
+        let mut p_count: usize = 0;
+        for core in cores {
+            if core.efficiency_class == max_eff {
+                p_mask |= core.logical_mask;
+                p_count += 1;
+            }
+        }
+        let affinity = if p_mask != 0 { Some(p_mask) } else { None };
+        (p_count.max(1), logical_threads.max(1), affinity)
+    } else {
+        (physical_cores, logical_threads.max(1), None)
+    }
+}
+
+#[cfg(windows)]
+fn query_processor_cores_native() -> Option<Vec<CoreTopology>> {
+    unsafe {
+        let mut len: u32 = 0;
+        let _ = GetLogicalProcessorInformationEx(
+            RelationProcessorCore,
+            std::ptr::null_mut(),
+            &mut len,
+        );
+        if len == 0 {
+            return None;
+        }
+
+        let mut buf = vec![0u8; len as usize];
+        if GetLogicalProcessorInformationEx(
+            RelationProcessorCore,
+            buf.as_mut_ptr() as *mut SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
+            &mut len,
+        ) == 0
+        {
+            return None;
+        }
+
+        let mut cores = Vec::new();
+        let mut offset = 0usize;
+        let header_size = std::mem::size_of::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>();
+
+        while offset + header_size <= len as usize {
+            let info = std::ptr::read_unaligned(
+                buf.as_ptr().add(offset) as *const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX
+            );
+            if info.Size == 0 {
+                break;
+            }
+            if info.Relationship == RelationProcessorCore {
+                let proc_rel = info.Anonymous.Processor;
+                if proc_rel.GroupCount > 0 && proc_rel.GroupMask[0].Group == 0 {
+                    cores.push(CoreTopology {
+                        efficiency_class: proc_rel.EfficiencyClass,
+                        logical_mask: proc_rel.GroupMask[0].Mask,
+                    });
+                }
+            }
+            offset += info.Size as usize;
+        }
+
+        if cores.is_empty() {
+            None
+        } else {
+            Some(cores)
+        }
+    }
+}
+
+pub fn detect_cpu_topology() -> (usize, usize, Option<usize>) {
     let logical = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4);
 
-    let mut physical = logical;
-    #[cfg(not(windows))]
-    {
-        let _ = &mut physical;
-    }
-
     #[cfg(windows)]
     {
-        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-        let path = r"HARDWARE\DESCRIPTION\System\CentralProcessor";
-        if let Ok(key) = hklm.open_subkey_with_flags(path, KEY_READ) {
-            let count = key.enum_keys().count();
-            if count > 0 {
-                physical = if count > 4 && count % 2 == 0 {
-                    count / 2
-                } else {
-                    count
-                };
-            }
+        if let Some(cores) = query_processor_cores_native() {
+            return compute_cpu_topology_from_cores(&cores, logical);
         }
     }
 
-    (physical.max(1), logical.max(1))
-}
-
-pub fn calculate_pcore_affinity_mask(physical_cores: usize, logical_threads: usize) -> Option<usize> {
-    if physical_cores >= logical_threads || physical_cores >= usize::BITS as usize {
-        return None;
-    }
-    let mut mask: usize = 0;
-    for i in 0..physical_cores {
-        mask |= 1 << (i * 2);
-    }
-    if mask != 0 {
-        Some(mask)
-    } else {
-        None
-    }
+    (logical.max(1), logical.max(1), None)
 }
 
 pub fn kill_lingering_cs2_native() -> usize {
@@ -316,4 +384,116 @@ pub fn watch_and_boost_cs2(timeout_secs: u64, affinity_mask: Option<usize>) -> b
         std::thread::sleep(Duration::from_millis(1500));
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_compute_cpu_topology_hybrid() {
+        let mut cores = Vec::new();
+        for i in 0..6 {
+            let bit0 = 1usize << (i * 2);
+            let bit1 = 1usize << (i * 2 + 1);
+            cores.push(CoreTopology {
+                efficiency_class: 1,
+                logical_mask: bit0 | bit1,
+            });
+        }
+        for i in 12..20 {
+            cores.push(CoreTopology {
+                efficiency_class: 0,
+                logical_mask: 1usize << i,
+            });
+        }
+
+        let (p_cores, logical, mask) = compute_cpu_topology_from_cores(&cores, 20);
+        assert_eq!(p_cores, 6);
+        assert_eq!(logical, 20);
+        assert_eq!(mask, Some(0x0FFF));
+    }
+
+    #[test]
+    fn test_compute_cpu_topology_homogeneous() {
+        let cores: Vec<CoreTopology> = (0..6)
+            .map(|i| CoreTopology {
+                efficiency_class: 0,
+                logical_mask: (1usize << (i * 2)) | (1usize << (i * 2 + 1)),
+            })
+            .collect();
+
+        let (phys, logical, mask) = compute_cpu_topology_from_cores(&cores, 12);
+        assert_eq!(phys, 6);
+        assert_eq!(logical, 12);
+        assert_eq!(mask, None);
+    }
+
+    #[test]
+    fn test_compute_cpu_topology_empty_fallback() {
+        let (phys, logical, mask) = compute_cpu_topology_from_cores(&[], 8);
+        assert_eq!((phys, logical, mask), (8, 8, None));
+    }
+
+    #[test]
+    fn test_parse_steam_library_paths() {
+        let vdf = r#"
+"libraryfolders"
+{
+	"0"
+	{
+		"path"		"C:\\Program Files (x86)\\Steam"
+		"label"		""
+	}
+	"1"
+	{
+		"path"		"D:\\SteamLibrary"
+		"label"		"SSD"
+	}
+}
+"#;
+        let paths = parse_steam_library_paths(vdf);
+        assert_eq!(
+            paths,
+            vec![
+                PathBuf::from(r"C:\Program Files (x86)\Steam"),
+                PathBuf::from(r"D:\SteamLibrary"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_generate_autoexec_safe_merge() {
+        let tmp_root = std::env::temp_dir().join(format!(
+            "cs2_opt_test_autoexec_{}",
+            std::process::id()
+        ));
+        let cfg_dir = tmp_root.join("game/csgo/cfg");
+        fs::create_dir_all(&cfg_dir).unwrap();
+        let autoexec_path = cfg_dir.join("autoexec.cfg");
+
+        fs::write(&autoexec_path, "bind \"f\" \"+lookatweapon\"\nsensitivity 1.5\n").unwrap();
+        let (p, backup) = generate_autoexec(&tmp_root).unwrap();
+        assert_eq!(p, autoexec_path);
+        assert!(backup.is_some());
+
+        let content1 = fs::read_to_string(&autoexec_path).unwrap();
+        assert!(content1.contains("bind \"f\" \"+lookatweapon\""));
+        assert!(content1.contains("sensitivity 1.5"));
+        assert!(content1.contains("rate 1000000"));
+
+        let with_tail = format!("{}\nalias \"+jumpthrow\" \"+jump;-attack\"\n", content1);
+        fs::write(&autoexec_path, with_tail).unwrap();
+        let _ = generate_autoexec(&tmp_root).unwrap();
+        let content2 = fs::read_to_string(&autoexec_path).unwrap();
+
+        assert_eq!(
+            content2.matches("// === CS2 HYBRID OPTIMIZER START ===").count(),
+            1
+        );
+        assert!(content2.contains("sensitivity 1.5"));
+        assert!(content2.contains("alias \"+jumpthrow\" \"+jump;-attack\""));
+
+        let _ = fs::remove_dir_all(&tmp_root);
+    }
 }

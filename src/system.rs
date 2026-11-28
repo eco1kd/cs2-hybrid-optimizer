@@ -328,7 +328,7 @@ pub fn restore_fullscreen_optimizations(cs2_path: &Path, original_val: Option<&s
 }
 
 pub fn add_defender_exclusion(cs2_path: &Path) -> bool {
-    let path_str = cs2_path.to_string_lossy();
+    let path_str = cs2_path.to_string_lossy().replace('\'', "''");
     let script = format!("Add-MpPreference -ExclusionPath '{}'", path_str);
     let res = Command::new("powershell")
         .args(["-NoProfile", "-Command", &script])
