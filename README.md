@@ -1,14 +1,14 @@
 <div align="center">
 
-# CS2 Optimizer (Rust Edition)
+# CS2 Hybrid Optimizer
 
 ### High-Performance Native Counter-Strike 2 Optimizer
 
-![GitHub release](https://img.shields.io/github/v/release/eco1kd/cs2-hybrid-optimizer?style=for-the-badge)
-![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-blue?style=for-the-badge)
-![Language](https://img.shields.io/badge/Language-Rust%20🦀-orange?style=for-the-badge)
-![License](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)
-![CS2](https://img.shields.io/badge/Counter--Strike%202-Optimized-orange?style=for-the-badge)
+[![Release](https://img.shields.io/github/v/release/eco1kd/cs2-hybrid-optimizer?style=for-the-badge&logo=github&logoColor=white&color=181717)](https://github.com/eco1kd/cs2-hybrid-optimizer/releases)
+![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=for-the-badge&logo=windows&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-Edition-dea584?style=for-the-badge&logo=rust&logoColor=white)
+[![License](https://img.shields.io/badge/License-MIT-2ea44f?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](https://github.com/eco1kd/cs2-hybrid-optimizer/blob/main/LICENSE)
+![CS2](https://img.shields.io/badge/Counter--Strike%202-Optimizer-f0a04b?style=for-the-badge&logo=steam&logoColor=white)
 
 ### Eliminate Stutters - Stabilize FPS - Crisp Sub-Tick Hitreg - Standalone ~1 MB Binary
 
