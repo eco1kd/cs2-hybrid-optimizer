@@ -1,14 +1,14 @@
 <div align="center">
 
-# CS2 Optimizer (Rust Edition)
+# CS2 Hybrid Optimizer
 
 ### Высокопроизводительный нативный оптимизатор Counter-Strike 2
 
-![GitHub release](https://img.shields.io/github/v/release/eco1kd/cs2-hybrid-optimizer?style=for-the-badge)
-![Platform](https://img.shields.io/badge/Платформа-Windows%2010%20%7C%2011-blue?style=for-the-badge)
-![Language](https://img.shields.io/badge/Язык-Rust%20🦀-orange?style=for-the-badge)
-![License](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)
-![CS2](https://img.shields.io/badge/Counter--Strike%202-Оптимизировано-orange?style=for-the-badge)
+[![Release](https://img.shields.io/github/v/release/eco1kd/cs2-hybrid-optimizer?style=for-the-badge&logo=github&logoColor=white&color=181717)](https://github.com/eco1kd/cs2-hybrid-optimizer/releases)
+![Платформа](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=for-the-badge&logo=windows&logoColor=white)
+![Язык](https://img.shields.io/badge/Rust-Native-dea584?style=for-the-badge&logo=rust&logoColor=white)
+[![Лицензия](https://img.shields.io/badge/License-MIT-2ea44f?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](https://github.com/eco1kd/cs2-hybrid-optimizer/blob/main/LICENSE)
+![CS2](https://img.shields.io/badge/Counter--Strike%202-Оптимизировано-f0a04b?style=for-the-badge&logo=steam&logoColor=white)
 
 ### Устранение микрофризов - Стабильный фреймтайм - Идеальный Sub-Tick - Автономный файл ~1 МБ
 
