@@ -17,8 +17,18 @@ pub struct TcpInterfaceBackup {
     pub tcp_nodelay: Option<u32>,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SystemBackup {
+    /// `true` for backups created by v2.3.x, which also changed TCP, MMCSS,
+    /// Win32PrioritySeparation and DisablePagingExecutive. Those tweaks were
+    /// removed in v2.4.0, but old backups still revert them. New backups set
+    /// this to `false` so that revert never touches those settings.
+    #[serde(default = "default_true")]
+    pub legacy_tweaks: bool,
     pub timestamp_unix: u64,
     pub power_plan_guid: Option<String>,
     pub tcp_interfaces: Vec<TcpInterfaceBackup>,
@@ -56,34 +66,7 @@ impl SystemBackup {
 
         let power_plan_guid = crate::system::get_active_power_plan_guid();
 
-        let mut tcp_interfaces = Vec::new();
-        #[cfg(not(windows))]
-        {
-            let _ = &mut tcp_interfaces;
-        }
-        #[cfg(windows)]
-        {
-            let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-            let path = r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces";
-            if let Ok(root_key) = hklm.open_subkey_with_flags(path, KEY_READ) {
-                for sub_name in root_key.enum_keys().flatten() {
-                    let sub_path = format!(r"{}\{}", path, sub_name);
-                    if let Ok(if_key) = hklm.open_subkey_with_flags(&sub_path, KEY_READ) {
-                        let ack = if_key.get_value::<u32, _>("TcpAckFrequency").ok();
-                        let nodelay = if_key.get_value::<u32, _>("TCPNoDelay").ok();
-                        tcp_interfaces.push(TcpInterfaceBackup {
-                            subkey_name: sub_name,
-                            tcp_ack_frequency: ack,
-                            tcp_nodelay: nodelay,
-                        });
-                    }
-                }
-            }
-        }
-
-        let (system_responsiveness, network_throttling_index) = crate::network::read_mmcss_state();
-        let win32_priority_separation = crate::system::get_win32_priority_separation();
-        let disable_paging_executive = crate::system::get_disable_paging_executive();
+        let tcp_interfaces = Vec::new();
         let (app_capture_enabled, game_dvr_enabled) = crate::system::get_gamebar_state();
 
         let mut fullscreen_opt_entry = None;
@@ -92,13 +75,14 @@ impl SystemBackup {
         }
 
         SystemBackup {
+            legacy_tweaks: false,
             timestamp_unix: now,
             power_plan_guid,
             tcp_interfaces,
-            system_responsiveness,
-            network_throttling_index,
-            win32_priority_separation,
-            disable_paging_executive,
+            system_responsiveness: None,
+            network_throttling_index: None,
+            win32_priority_separation: None,
+            disable_paging_executive: None,
             app_capture_enabled,
             game_dvr_enabled,
             fullscreen_opt_entry,
@@ -117,42 +101,45 @@ impl SystemBackup {
             }
         }
 
-        #[cfg(windows)]
-        {
-            let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-            let base_path = r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces";
-            let mut restored_count = 0;
-            for iface in &self.tcp_interfaces {
-                let sub_path = format!(r"{}\{}", base_path, iface.subkey_name);
-                if let Ok(key) = hklm.open_subkey_with_flags(&sub_path, KEY_SET_VALUE) {
-                    match iface.tcp_ack_frequency {
-                        Some(val) => { let _ = key.set_value("TcpAckFrequency", &val); }
-                        None => { let _ = key.delete_value("TcpAckFrequency"); }
+        if self.legacy_tweaks {
+            #[cfg(windows)]
+            {
+                let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+                let base_path = r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces";
+                let mut restored_count = 0;
+                for iface in &self.tcp_interfaces {
+                    let sub_path = format!(r"{}\{}", base_path, iface.subkey_name);
+                    if let Ok(key) = hklm.open_subkey_with_flags(&sub_path, KEY_SET_VALUE) {
+                        match iface.tcp_ack_frequency {
+                            Some(val) => { let _ = key.set_value("TcpAckFrequency", &val); }
+                            None => { let _ = key.delete_value("TcpAckFrequency"); }
+                        }
+                        match iface.tcp_nodelay {
+                            Some(val) => { let _ = key.set_value("TCPNoDelay", &val); }
+                            None => { let _ = key.delete_value("TCPNoDelay"); }
+                        }
+                        restored_count += 1;
                     }
-                    match iface.tcp_nodelay {
-                        Some(val) => { let _ = key.set_value("TCPNoDelay", &val); }
-                        None => { let _ = key.delete_value("TCPNoDelay"); }
-                    }
-                    restored_count += 1;
                 }
+                report.push(format!("Restored TCP settings on {} interfaces", restored_count));
             }
-            report.push(format!("Restored TCP settings on {} interfaces", restored_count));
+
+            crate::network::restore_mmcss_state(self.system_responsiveness, self.network_throttling_index);
+            report.push("Restored MMCSS SystemResponsiveness and NetworkThrottlingIndex".to_string());
+
+            crate::system::restore_win32_priority_separation(self.win32_priority_separation);
+            report.push(format!(
+                "Restored Win32PrioritySeparation to {:?}",
+                self.win32_priority_separation
+            ));
+
+            crate::system::restore_disable_paging_executive(self.disable_paging_executive);
+            report.push(format!(
+                "Restored DisablePagingExecutive to {:?}",
+                self.disable_paging_executive
+            ));
+
         }
-
-        crate::network::restore_mmcss_state(self.system_responsiveness, self.network_throttling_index);
-        report.push("Restored MMCSS SystemResponsiveness and NetworkThrottlingIndex".to_string());
-
-        crate::system::restore_win32_priority_separation(self.win32_priority_separation);
-        report.push(format!(
-            "Restored Win32PrioritySeparation to {:?}",
-            self.win32_priority_separation
-        ));
-
-        crate::system::restore_disable_paging_executive(self.disable_paging_executive);
-        report.push(format!(
-            "Restored DisablePagingExecutive to {:?}",
-            self.disable_paging_executive
-        ));
 
         crate::system::restore_gamebar_state(self.app_capture_enabled, self.game_dvr_enabled);
         report.push("Restored Xbox GameBar and GameDVR state".to_string());
@@ -190,6 +177,7 @@ mod tests {
         ));
 
         let original = SystemBackup {
+            legacy_tweaks: false,
             timestamp_unix: 1700000000,
             power_plan_guid: Some("381b4222-f694-41f0-9685-ff5bb260df2e".to_string()),
             tcp_interfaces: vec![TcpInterfaceBackup {
@@ -218,6 +206,28 @@ mod tests {
         assert_eq!(loaded.tcp_interfaces[0].tcp_nodelay, None);
         assert_eq!(loaded.win32_priority_separation, Some(2));
 
+        assert!(!loaded.legacy_tweaks);
+
         let _ = fs::remove_file(&tmp_file);
+    }
+
+    #[test]
+    fn test_old_backup_without_flag_is_legacy() {
+        let json = r#"{
+            "timestamp_unix": 1,
+            "power_plan_guid": null,
+            "tcp_interfaces": [],
+            "system_responsiveness": 20,
+            "network_throttling_index": 10,
+            "win32_priority_separation": 2,
+            "disable_paging_executive": null,
+            "app_capture_enabled": null,
+            "game_dvr_enabled": null,
+            "fullscreen_opt_entry": null,
+            "autoexec_backup_path": null
+        }"#;
+        let loaded: SystemBackup = serde_json::from_str(json).unwrap();
+        assert!(loaded.legacy_tweaks);
+        assert_eq!(loaded.system_responsiveness, Some(20));
     }
 }

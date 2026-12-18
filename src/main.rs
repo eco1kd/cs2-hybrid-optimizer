@@ -1,7 +1,5 @@
 mod backup;
-mod cache;
 mod cs2;
-mod memory;
 mod network;
 mod system;
 mod timer;
@@ -136,7 +134,6 @@ fn select_action_mode(txt: &types::Strings) -> RunMode {
     println!("{}", "============================================================".cyan());
     println!("  {}", txt.menu_opt1.green().bold());
     println!("  {}", txt.menu_opt2.yellow().bold());
-    println!("  {}", txt.menu_opt3.blue().bold());
     println!("{}", "============================================================".cyan());
     print!("👉 {}", txt.menu_prompt);
     let _ = io::stdout().flush();
@@ -145,7 +142,6 @@ fn select_action_mode(txt: &types::Strings) -> RunMode {
     let _ = io::stdin().read_line(&mut input);
     match input.trim() {
         "2" => RunMode::RevertSettings,
-        "3" => RunMode::CleanOnly,
         _ => RunMode::OptimizeAndLaunch,
     }
 }
@@ -166,10 +162,6 @@ fn main() {
             "--lang=ru" => chosen_lang = Some(Language::Ru),
             "--revert" | "-r" => {
                 chosen_mode = Some(RunMode::RevertSettings);
-                extra_args.push(arg);
-            }
-            "--clean-only" => {
-                chosen_mode = Some(RunMode::CleanOnly);
                 extra_args.push(arg);
             }
             "--silent" | "--auto" => {
@@ -244,34 +236,6 @@ fn main() {
             return;
         }
 
-        RunMode::CleanOnly => {
-            println!("\n{}", txt.clean_only_start.cyan());
-            let cache_targets = cache::get_all_cache_targets(steam_path.as_deref());
-            let mut total_before = 0.0;
-            for target in &cache_targets {
-                total_before += cache::get_folder_size_mb(&target.path);
-            }
-
-            for target in &cache_targets {
-                cache::clean_folder_contents(&target.path);
-            }
-            let _ = memory::purge_standby_list();
-
-            let mut total_after = 0.0;
-            for target in &cache_targets {
-                total_after += cache::get_folder_size_mb(&target.path);
-            }
-            let freed = (total_before - total_after).max(0.0);
-
-            println!("  {}: {:.1} MB", txt.clean_only_done.green(), freed);
-            log(&log_path, &format!("CleanOnly completed: freed {:.1} MB", freed));
-
-            println!("\n  {}", txt.exit.white());
-            let mut exit_buf = String::new();
-            let _ = io::stdin().read_line(&mut exit_buf);
-            return;
-        }
-
         RunMode::OptimizeAndLaunch => {
         }
     }
@@ -279,17 +243,13 @@ fn main() {
     timer::register_console_ctrl_handler();
 
     let (threads_for_cs2, logical_threads, affinity_mask) = cs2::detect_cpu_topology();
-    let launch_options = format!(
-        "-high -nojoy -fullscreen -threads {} +fps_max 0 +exec autoexec",
-        threads_for_cs2
-    );
+    let launch_options = String::from("-high -nojoy +fps_max 0 +exec autoexec");
 
     println!(
-        "\n  {}: {} P-Cores/Physical / {} Threads -> -threads {}",
+        "\n  {}: {} P-Cores/Physical / {} Threads",
         txt.cores_info.white(),
         threads_for_cs2,
-        logical_threads,
-        threads_for_cs2
+        logical_threads
     );
     println!("  {}", txt.launch.yellow().bold());
     println!("  {}\n", launch_options.green().bold());
@@ -315,84 +275,15 @@ fn main() {
 
     if let Some(ref cs2) = cs2_path {
         log(&log_path, &format!("CS2 path detected: {:?}", cs2));
-        println!("{}", txt.defender.cyan());
-        if system::add_defender_exclusion(cs2) {
-            println!("  {}: {:?}", txt.defender_ok.green(), cs2);
-            log(&log_path, &format!("Defender exclusion added for {:?}", cs2));
-        } else {
-            println!("  {}", txt.defender_fail.yellow());
-        }
     } else {
         log(&log_path, "CS2 path could not be detected in registry or default library");
     }
-
-    let cache_targets = cache::get_all_cache_targets(steam_path.as_deref());
-    let mut total_before = 0.0;
-    for target in &cache_targets {
-        let size = cache::get_folder_size_mb(&target.path);
-        total_before += size;
-        if size > 0.0 {
-            log(&log_path, &format!("Cache [{}] before: {:.2} MB", target.name, size));
-        }
-    }
-
-    println!("{}", txt.call_gpu.cyan());
-    for target in &cache_targets {
-        if target.name.contains("GPU") || target.name.contains("Cache") {
-            cache::clean_folder_contents(&target.path);
-        }
-    }
-
-    println!("{}", txt.call_steam.cyan());
-    if let Some(ref steam) = steam_path {
-        let steam_shader = steam.join("steamapps/shadercache/730");
-        cache::clean_folder_contents(&steam_shader);
-    }
-
-    println!("{}", txt.call_ram.cyan());
-    let ram_ok = memory::purge_standby_list();
-    log(&log_path, &format!("RAM standby list purge status: {}", ram_ok));
 
     println!("{}", txt.call_timer.cyan());
     let timer_res = timer::request_high_precision_timer();
     log(&log_path, &format!("Timer resolution requested: {:?}", timer_res));
 
-    println!("\n{}", txt.success.green().bold());
     println!("{}", "--------------------------------------------------------------".white());
-
-    let mut total_after = 0.0;
-    for target in &cache_targets {
-        total_after += cache::get_folder_size_mb(&target.path);
-    }
-    let actual_freed_mb = (total_before - total_after).max(0.0);
-
-    println!("{}", txt.net_tune.cyan());
-    match network::tune_tcp_latency() {
-        Ok(count) => {
-            println!("  {} ({} interfaces)", txt.net_tune_ok.green(), count);
-            log(&log_path, &format!("TCP latency tuned on {} interfaces", count));
-        }
-        Err(e) => {
-            println!("  {}: {}", txt.net_tune_fail.yellow(), e);
-            log(&log_path, &format!("TCP tune error: {}", e));
-        }
-    }
-
-    println!("{}", txt.sys_resp.cyan());
-    if network::tune_mmcss().is_ok() {
-        println!("  {}", txt.sys_resp_ok.green());
-        log(&log_path, "MMCSS SystemResponsiveness set to 0, NetworkThrottling disabled");
-    } else {
-        println!("  {}", txt.sys_resp_fail.yellow());
-    }
-
-    println!("{}", txt.dns_flush.cyan());
-    if system::flush_dns() {
-        println!("  {}", txt.dns_ok.green());
-        log(&log_path, "DNS cache flushed");
-    } else {
-        println!("  {}", txt.dns_fail.yellow());
-    }
 
     println!("{}", txt.power_plan.cyan());
     if system::set_high_performance_power_plan() {
@@ -408,29 +299,6 @@ fn main() {
         log(&log_path, "GameDVR / GameBar disabled");
     } else {
         println!("  {}", txt.gamebar_fail.yellow());
-    }
-
-    println!("{}", txt.priority_sep.cyan());
-    if system::set_win32_priority_separation() {
-        println!("  {}", txt.priority_sep_ok.green());
-        log(&log_path, "Win32PrioritySeparation tuned (0x26)");
-    } else {
-        println!("  {}", txt.priority_sep_fail.yellow());
-    }
-
-    println!("{}", txt.paging_exec.cyan());
-    match system::enable_disable_paging_executive() {
-        system::PagingExecResult::Applied => {
-            println!("  {}", txt.paging_exec_ok.green());
-            log(&log_path, "DisablePagingExecutive enabled (RAM >= 16GB, kernel locked in RAM)");
-        }
-        system::PagingExecResult::SkippedLowRam(ram) => {
-            println!("  {} ({:.1} GB RAM)", txt.paging_exec_skip_ram.yellow(), ram);
-            log(&log_path, &format!("DisablePagingExecutive skipped: detected {:.1} GB RAM (< 16GB threshold)", ram));
-        }
-        system::PagingExecResult::Failed => {
-            println!("  {}", txt.paging_exec_fail.yellow());
-        }
     }
 
     if let Some(ref cs2) = cs2_path {
@@ -469,16 +337,9 @@ fn main() {
     println!("{}", "--------------------------------------------------------------".white());
 
     println!("\n  ══ {} ══", txt.summary.magenta().bold());
-    println!(
-        "  {}: {:.1} MB (was: {:.1} MB)",
-        txt.freed.green().bold(),
-        actual_freed_mb,
-        total_before
-    );
     println!("  {}: {:?}", txt.log_saved.yellow(), log_path);
     println!("{}", "==============================================================".cyan().bold());
 
-    log(&log_path, &format!("Cleanup summary: freed {:.1} MB", actual_freed_mb));
     log(&log_path, "==================================================");
 
     let mut should_launch = silent;
@@ -503,19 +364,22 @@ fn main() {
         booster_handle = Some(std::thread::spawn(move || {
             if cs2::watch_and_boost_cs2(90, affinity_mask) {
                 println!("\n  {}", priority_ok_text.green().bold());
+                // Keep the timer request alive for the whole game session.
+                cs2::wait_for_cs2_exit();
             } else {
                 println!("\n  {}", priority_fail_text.yellow());
             }
         }));
     }
 
-    if !silent {
+    if let Some(handle) = booster_handle {
+        println!("  {}", txt.timer_hold.cyan());
+        let _ = handle.join();
+    } else if !silent {
         println!();
         println!("  {}", txt.exit.white());
         let mut exit_buf = String::new();
         let _ = io::stdin().read_line(&mut exit_buf);
-    } else if let Some(handle) = booster_handle {
-        let _ = handle.join();
     }
 
     timer::restore_timer_resolution();

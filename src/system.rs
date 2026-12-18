@@ -5,14 +5,6 @@ use winreg::enums::*;
 #[cfg(windows)]
 use winreg::RegKey;
 
-pub fn flush_dns() -> bool {
-    let output = Command::new("ipconfig").arg("/flushdns").output();
-    match output {
-        Ok(out) => out.status.success(),
-        Err(_) => false,
-    }
-}
-
 pub fn get_active_power_plan_guid() -> Option<String> {
     let out = Command::new("powercfg").arg("/getactivescheme").output().ok()?;
     if !out.status.success() {
@@ -130,40 +122,6 @@ pub fn restore_gamebar_state(app_capture: Option<u32>, game_dvr: Option<u32>) {
     }
 }
 
-pub fn get_win32_priority_separation() -> Option<u32> {
-    #[cfg(windows)]
-    {
-        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-        let path = r"SYSTEM\CurrentControlSet\Control\PriorityControl";
-        if let Ok(key) = hklm.open_subkey_with_flags(path, KEY_READ) {
-            key.get_value::<u32, _>("Win32PrioritySeparation").ok()
-        } else {
-            None
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        Some(2)
-    }
-}
-
-pub fn set_win32_priority_separation() -> bool {
-    #[cfg(windows)]
-    {
-        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-        let path = r"SYSTEM\CurrentControlSet\Control\PriorityControl";
-        if let Ok((key, _)) = hklm.create_subkey_with_flags(path, KEY_SET_VALUE) {
-            key.set_value("Win32PrioritySeparation", &0x26u32).is_ok()
-        } else {
-            false
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        true
-    }
-}
-
 pub fn restore_win32_priority_separation(val: Option<u32>) {
     #[cfg(not(windows))]
     {
@@ -179,70 +137,6 @@ pub fn restore_win32_priority_separation(val: Option<u32>) {
                 None => { let _ = key.set_value("Win32PrioritySeparation", &2u32); }
             }
         }
-    }
-}
-
-pub fn get_disable_paging_executive() -> Option<u32> {
-    #[cfg(windows)]
-    {
-        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-        let path = r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management";
-        if let Ok(key) = hklm.open_subkey_with_flags(path, KEY_READ) {
-            key.get_value::<u32, _>("DisablePagingExecutive").ok()
-        } else {
-            None
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        Some(0)
-    }
-}
-
-pub fn get_total_ram_gb() -> f64 {
-    #[cfg(windows)]
-    unsafe {
-        use crate::winapi_sys::*;
-        let mut mem: MEMORYSTATUSEX = std::mem::zeroed();
-        mem.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-        if GlobalMemoryStatusEx(&mut mem) != 0 {
-            return (mem.ullTotalPhys as f64) / (1024.0 * 1024.0 * 1024.0);
-        }
-    }
-    16.0
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(dead_code)]
-pub enum PagingExecResult {
-    Applied,
-    SkippedLowRam(f64),
-    Failed,
-}
-
-pub fn enable_disable_paging_executive() -> PagingExecResult {
-    let ram_gb = get_total_ram_gb();
-    if ram_gb < 15.5 {
-        return PagingExecResult::SkippedLowRam(ram_gb);
-    }
-
-    #[cfg(windows)]
-    {
-        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-        let path = r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management";
-        if let Ok((key, _)) = hklm.create_subkey_with_flags(path, KEY_SET_VALUE) {
-            if key.set_value("DisablePagingExecutive", &1u32).is_ok() {
-                PagingExecResult::Applied
-            } else {
-                PagingExecResult::Failed
-            }
-        } else {
-            PagingExecResult::Failed
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        PagingExecResult::Applied
     }
 }
 
@@ -325,14 +219,4 @@ pub fn restore_fullscreen_optimizations(cs2_path: &Path, original_val: Option<&s
             }
         }
     }
-}
-
-pub fn add_defender_exclusion(cs2_path: &Path) -> bool {
-    let path_str = cs2_path.to_string_lossy().replace('\'', "''");
-    let script = format!("Add-MpPreference -ExclusionPath '{}'", path_str);
-    let res = Command::new("powershell")
-        .args(["-NoProfile", "-Command", &script])
-        .output();
-
-    matches!(res, Ok(out) if out.status.success())
 }

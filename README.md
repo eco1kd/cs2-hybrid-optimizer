@@ -10,7 +10,7 @@
 [![License](https://img.shields.io/badge/License-MIT-2ea44f?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](https://github.com/eco1kd/cs2-hybrid-optimizer/blob/main/LICENSE)
 ![CS2](https://img.shields.io/badge/Counter--Strike%202-Optimizer-f0a04b?style=for-the-badge&logo=steam&logoColor=white)
 
-### Eliminate Stutters - Stabilize FPS - Crisp Sub-Tick Hitreg - Standalone ~1 MB Binary
+### Stable Frametime - P-Core Scheduling - Safe Revert - Standalone ~1 MB Binary
 
 | Select Language |
 |:---:|
@@ -22,19 +22,16 @@
 
 ## Overview
 
-**CS2 Optimizer** is a native, lightweight, standalone Windows utility written in **Rust** designed to eliminate frame-time spikes, optimize system latency, and prepare Windows for **Counter-Strike 2**.
+**CS2 Optimizer** is a native, lightweight, standalone Windows utility written in **Rust** that prepares Windows and Counter-Strike 2 for a stable session.
 
-Rewritten from the ground up in Rust, it delivers maximum performance without requiring Python runtimes, external DLLs, or slow unpackers:
-- **Single ~1 MB executable**
-- **Instant startup (~5ms)**
-- **Zero antivirus false-positives**
-- **Direct Windows NT kernel syscalls**
+It deliberately applies only a **small set of changes with a real, measurable effect** and can undo every one of them. Tweaks that are placebo or can hurt (Nagle/TCP registry keys, standby-list purging, shader-cache wiping, Defender exclusions, kernel RAM locking, scheduler registry hacks) were removed in v2.4.0.
 
-The primary goal is to improve:
-- 0.1% and 1% Low FPS consistency
-- Input and network latency (Sub-Tick hit registration)
-- Shader compilation stutter prevention
-- RAM Standby List freeing without paging to disk
+- **Single ~1 MB executable**, no runtimes or external DLLs
+- **Instant startup**
+- **Full revert** to the pre-optimizer state
+
+> [!NOTE]
+> Results depend on your hardware. The biggest gains are expected on hybrid Intel CPUs (P/E cores) and on systems where the power plan or Game DVR was limiting performance. Measure 1% / 0.1% lows with your own tool (for example CapFrameX or PresentMon) before and after.
 
 ---
 
@@ -42,44 +39,44 @@ The primary goal is to improve:
 
 | Component | Role | Technologies |
 | --- | --- | --- |
-| Core Engine | Memory-safe, zero-allocation native Windows execution | `Rust 2021`, `windows-sys`, `winreg`, `ntdll`, `kernel32` |
-| Snapshot & Restore Engine | Automatic pre-optimizer snapshot and full 1-click reversal | JSON state snapshot (`optimizer_backup.json`), `serde`, direct registry/power restoration |
-| NT Kernel Layer | Standby List purge, High-Precision ~0.5ms timer lock, RAM kernel locking | Native NT API (`NtSetSystemInformation`, `NtSetTimerResolution`, `DisablePagingExecutive`) |
-| Network Layer | Nagle's algorithm disable (`TcpAckFrequency = 1`, `TCPNoDelay = 1`) & MMCSS profile uncapping | Windows Registry (`Tcpip\Parameters\Interfaces`, `SystemProfile`) |
-| Game Integration | Steam library discovery, Safe Sub-Tick autoexec, P-Core Affinity | Steam VDF parser, `steam.exe -applaunch 730`, Win32 Toolhelp32, `SetProcessAffinityMask` |
+| Core Engine | Native Windows execution | `Rust 2021`, `windows-sys`, `winreg` |
+| Snapshot & Restore Engine | Automatic pre-optimizer snapshot and 1-click reversal | JSON snapshot (`optimizer_backup.json`), `serde` |
+| Timer Layer | ~0.5ms timer resolution held for the whole game session | `NtSetTimerResolution`, process power-throttling opt-out |
+| Game Integration | Steam library discovery, safe `autoexec.cfg` merge, P-Core affinity, High priority | Steam VDF parser, `steam.exe -applaunch 730`, Win32 Toolhelp32, `SetProcessAffinityMask` |
 
 ---
 
 ## Features
 
-### Snapshot & Restore (Undo / Revert)
-- **Automatic System Snapshot**: On first run, captures exact pre-optimizer registry states, power plan GUID, and creates a backup of `autoexec.cfg` in `optimizer_backup.json`.
-- **1-Click Revert**: Option 2 in the menu or running with `--revert` restores all original Windows settings and restores previous autoexec configurations.
-- **Clean-Only Mode**: Option 3 in the menu or running with `--clean-only` purges caches and Standby List without touching the registry.
-
-### Cache & Memory
-- **GPU Cache Reset**: Purges D3DSCache, NVIDIA DXCache/GLCache/ComputeCache, AMD DxCache/DxcCache/OglCache/VkCache, and Intel ShaderCache.
-- **Steam Shader Cache Cleanup**: Cleans AppID 730 shader data in `steamapps/shadercache/730`.
-- **RAM Standby List Purge**: Calls NT API with `SeProfileSingleProcessPrivilege` to flush standby memory pages without purging working sets of active background apps.
-- **Safe NT Kernel RAM Lock**: Applies `DisablePagingExecutive = 1` only on systems with **$\ge$ 16 GB of physical RAM** (verified natively via `GlobalMemoryStatusEx`). Automatically skipped on lower memory systems to prevent Non-Paged Pool exhaustion and BSODs.
-- **High-Precision System Timer**: Requests and locks timer resolution to ~0.5ms with fail-safe `SetConsoleCtrlHandler` protection (restores timer even on Ctrl+C or window close).
-
-### System & Network
-- **TCP Latency Tuning**: Disables packet buffering (Nagle's algorithm) on all network adapters for instantaneous Sub-Tick hit registration.
-- **MMCSS System Profile**: Sets `SystemResponsiveness = 0` and `NetworkThrottlingIndex = 0xffffffff`.
-- **Win32PrioritySeparation**: Sets `0x26` for maximum foreground process responsiveness.
-- **Power Plan**: Locks Windows into the High Performance power scheme.
+### What the optimizer does
+- **High-Precision System Timer**: Requests ~0.5ms timer resolution and opts out of Windows 11 timer throttling. The timer is **held until `cs2.exe` exits**, then released (also on Ctrl+C or window close).
+- **P-Core Affinity for Hybrid CPUs**: Detects Performance cores natively and pins `cs2.exe` to them, so the game is not scheduled on E-cores. No change on non-hybrid CPUs.
+- **High Process Priority**: A watcher raises `cs2.exe` to `HIGH_PRIORITY_CLASS` after launch.
+- **Power Plan**: Switches to the High Performance scheme (original plan is restored on revert).
+- **GameDVR / Game Bar**: Disables background recording hooks.
 - **Fullscreen Optimizations**: Disables hybrid fullscreen DWM optimizations for `cs2.exe`.
-- **GameDVR**: Disables Xbox GameBar background recording hooks.
-- **DNS Flush**: Clears DNS cache before connecting to matchmaking.
-- **100% Native Code**: No `wmic` or `taskkill` subprocesses; process enumeration and termination are handled directly via Win32 API.
+- **Safe `autoexec.cfg`**: Injects an isolated block (`fps_max 0`, `fps_max_ui 120`, `engine_low_latency_sleep_after_client_tick true`, `vprof_off`, `rate 1000000`). Your binds, crosshair, sensitivity and audio settings are preserved; a backup is made first.
+- **Launch Options**: `-high -nojoy +fps_max 0 +exec autoexec`. Your fullscreen/windowed choice is not overridden.
+- **100% Native Code**: Process enumeration and termination use the Win32 API directly.
 
-### CS2 Launch & Background Watcher
-- **Multi-Drive Library Support**: Automatically detects CS2 across any SSD drive or library folder.
-- **Safe Sub-Tick `autoexec.cfg`**: Injects an isolated optimizer block with `rate 1000000` while preserving your personal binds, crosshairs, and sensitivity intact.
-- **P-Core Affinity for Hybrid CPUs**: Calculates Performance-Core affinity mask to prevent frame drops on Intel 12th-14th+ Gen hybrid processors.
-- **Native Steam AppLaunch**: Starts CS2 via `steam.exe -applaunch 730` ensuring all parameters are passed.
-- **Native Background Booster**: Thread monitors `cs2.exe`, elevates priority to `HIGH_PRIORITY_CLASS`, and locks P-Core affinity.
+### Snapshot & Restore (Undo / Revert)
+- **Automatic System Snapshot**: On first run, captures the power plan, GameDVR and Fullscreen Optimizations state and backs up `autoexec.cfg`, saved to `optimizer_backup.json`.
+- **1-Click Revert**: Option 2 in the menu or the `--revert` flag restores everything.
+- **Backward compatible**: Snapshots created by v2.3.x also revert the old TCP / MMCSS / `Win32PrioritySeparation` / `DisablePagingExecutive` changes if you applied them earlier.
+
+### Removed in v2.4.0 (and why)
+| Removed | Reason |
+| --- | --- |
+| TCP `TcpAckFrequency` / `TCPNoDelay` | CS2 uses UDP; these keys only affect TCP. |
+| MMCSS `SystemResponsiveness` / `NetworkThrottlingIndex` | No proven benefit, can hurt background responsiveness. |
+| `Win32PrioritySeparation = 0x26` | No evidence of benefit for CS2. |
+| `DisablePagingExecutive` | No gain, extra risk on low-RAM systems. |
+| RAM Standby List purge | Windows manages it; purging forces re-reads from disk. |
+| GPU / Steam shader cache wiping | Causes recompilation stutter after every run. |
+| Windows Defender exclusion | Security downside, negligible FPS gain. |
+| DNS flush, `-threads`, `-fullscreen` launch options | No effect or overrides user choice. |
+| `--clean-only` mode | Only contained the removed cleanups. |
+| `mm_dedicated_search_maxping`, voice and `r_show_build_info` cvars | Personal preferences, not performance. |
 
 ---
 
@@ -105,8 +102,8 @@ target/release/cs2-optimizer.exe
 1. Download `cs2-optimizer.exe` from [Releases](../../releases).
 2. Right-click and choose **Run as Administrator**.
 3. Choose your language (English / Russian).
-4. Review the optimization summary and press `Y` or `Enter` to launch Counter-Strike 2.
-5. Keep the console window open during your match to maintain the ~0.5ms high-precision timer.
+4. Choose **1** (optimize) or **2** (revert), then press `Y` or `Enter` to launch Counter-Strike 2.
+5. Keep the console window open during your match: the ~0.5ms timer is held until the game exits.
 
 ---
 

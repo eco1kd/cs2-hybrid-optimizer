@@ -269,11 +269,6 @@ fps_max_ui 120\n\
 engine_low_latency_sleep_after_client_tick true\n\
 vprof_off\n\
 rate 1000000\n\
-cl_net_buffer_ticks 0\n\
-mm_dedicated_search_maxping 50\n\
-r_show_build_info false\n\
-voice_modenable 1\n\
-snd_voipvolume 0.5\n\
 {}\n",
         opt_marker_start, opt_marker_end
     );
@@ -370,6 +365,45 @@ pub fn boost_cs2_process_native(affinity_mask: Option<usize>) -> bool {
     {
         let _ = affinity_mask;
         true
+    }
+}
+
+pub fn is_cs2_running() -> bool {
+    #[cfg(windows)]
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut pe: PROCESSENTRY32 = std::mem::zeroed();
+        pe.dwSize = std::mem::size_of::<PROCESSENTRY32>() as u32;
+        let mut found = false;
+        if Process32First(snapshot, &mut pe) != 0 {
+            loop {
+                let name = std::ffi::CStr::from_ptr(pe.szExeFile.as_ptr()).to_string_lossy();
+                if name.eq_ignore_ascii_case("cs2.exe") {
+                    found = true;
+                    break;
+                }
+                if Process32Next(snapshot, &mut pe) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snapshot);
+        found
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Blocks until cs2.exe exits, so the caller can keep process-bound
+/// settings (such as the timer resolution) alive for the whole session.
+pub fn wait_for_cs2_exit() {
+    while is_cs2_running() {
+        std::thread::sleep(Duration::from_secs(5));
     }
 }
 
@@ -481,6 +515,7 @@ mod tests {
         assert!(content1.contains("bind \"f\" \"+lookatweapon\""));
         assert!(content1.contains("sensitivity 1.5"));
         assert!(content1.contains("rate 1000000"));
+        assert!(!content1.contains("voice_modenable"));
 
         let with_tail = format!("{}\nalias \"+jumpthrow\" \"+jump;-attack\"\n", content1);
         fs::write(&autoexec_path, with_tail).unwrap();
