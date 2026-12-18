@@ -1,7 +1,4 @@
 #[cfg(windows)]
-use std::ffi::c_void;
-
-#[cfg(windows)]
 pub use windows_sys::Win32::{
     Foundation::{
         CloseHandle, GetLastError, BOOL, HANDLE, INVALID_HANDLE_VALUE, LUID,
@@ -48,12 +45,6 @@ extern "system" {
 #[cfg(windows)]
 #[link(name = "ntdll")]
 extern "system" {
-    pub fn NtSetSystemInformation(
-        SystemInformationClass: u32,
-        SystemInformation: *mut c_void,
-        SystemInformationLength: u32,
-    ) -> i32;
-
     pub fn NtQueryTimerResolution(
         MaximumResolution: *mut u32,
         MinimumResolution: *mut u32,
